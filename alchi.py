@@ -207,6 +207,8 @@ SYSTEM = (
     "'done' holds 1 or 2 short past-tense items (max 14 words each), plain English, "
     "describing the work rather than listing file names. "
     "'next' is one likely next step based on unfinished work (max 12 words). "
+    "When there are no commits, say which page, file or feature was worked on, "
+    "e.g. 'Worked on the footer and home page'. "
     "No emojis, no project name at the start of items."
 )
 
@@ -234,7 +236,8 @@ def activity_text(p):
         more = len(p["files"]) - len(shown)
         lines.append("Files edited: " + ", ".join(shown) + (f" (+{more} more)" if more > 0 else ""))
         for rel, sig in p.get("signals", {}).items():
-            lines.append(f"Inside {rel}: " + "; ".join(sig))
+            lines.append(f"Names and headings found in {rel} (page content, not tasks): "
+                         + "; ".join(sig))
     if p["uncommitted"]:
         lines.append(f"Uncommitted changes in {len(p['uncommitted'])} files: "
                      + ", ".join(p["uncommitted"][:10]))
@@ -298,11 +301,17 @@ def ask_model(text):
         content = json.load(resp)["message"]["content"]
     data = json.loads(content)
     done = [clean(d) for d in data.get("done", []) if clean(d)]
-    kept = [d for d in done if grounded(d, text)][:2]
-    if len(kept) < len(done[:2]):
-        log(f"    dropped {len(done[:2]) - len(kept)} item(s) not backed by the activity log")
+    kept = []
+    for item in done[:2]:
+        if grounded(item, text):
+            kept.append(item)
+        else:
+            log(f"    dropped, not in your activity: \"{item}\"")
     nxt = clean(data.get("next", ""))
-    return kept, nxt if grounded(nxt, text) else ""
+    if nxt and not grounded(nxt, text):
+        log(f"    dropped, not in your activity: \"{nxt}\"")
+        nxt = ""
+    return kept, nxt
 
 
 def fallback_summary(p):
